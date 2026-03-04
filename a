@@ -1,0 +1,492 @@
+import React, { useState, useEffect, useRef } from "react";
+2import { Play, Pause, Wind, Zap, Brain, Heart, Shield } from "lucide-react";
+3
+4export default function Component() {
+5  const [isPlaying, setIsPlaying] = useState(false);
+6  const [solfeggioFreq, setSolfeggioFreq] = useState(528);
+7  const [binauralBase, setBinauralBase] = useState(100);
+8  const [binauralBeat, setBinauralBeat] = useState(10); // Alpha
+9  const [solfeggioVolume, setSolfeggioVolume] = useState(0.3);
+10  const [binauralVolume, setBinauralVolume] = useState(0.3);
+11  const [padVolume, setPadVolume] = useState(0.2);
+12  const [padWarmth, setPadWarmth] = useState(400);
+13  const [isPadActive, setIsPadActive] = useState(false);
+14
+15  const audioCtxRef = useRef<AudioContext | null>(null);
+16  const solfeggioOscRef = useRef<OscillatorNode | null>(null);
+17  const solfeggioGainRef = useRef<GainNode | null>(null);
+18  const binauralLeftOscRef = useRef<OscillatorNode | null>(null);
+19  const binauralRightOscRef = useRef<OscillatorNode | null>(null);
+20  const binauralGainRef = useRef<GainNode | null>(null);
+21  const pannerLeftRef = useRef<StereoPannerNode | null>(null);
+22  const pannerRightRef = useRef<StereoPannerNode | null>(null);
+23
+24  const padOscsRef = useRef<OscillatorNode[]>([]);
+25  const padGainRef = useRef<GainNode | null>(null);
+26  const padFilterRef = useRef<BiquadFilterNode | null>(null);
+27
+28  const solfeggioTones = [
+29    { freq: 174, label: "Pain Relief", icon: <Shield size={16} /> },
+30    { freq: 396, label: "Liberating Guilt", icon: <Wind size={16} /> },
+31    { freq: 417, label: "Undoing Situations", icon: <Zap size={16} /> },
+32    { freq: 528, label: "Transformation", icon: <Heart size={16} /> },
+33    { freq: 639, label: "Connecting", icon: <Brain size={16} /> },
+34    { freq: 741, label: "Awakening Intuition", icon: <Zap size={16} /> },
+35    { freq: 852, label: "Returning to Order", icon: <Shield size={16} /> },
+36  ];
+37
+38  const brainWaves = [
+39    { freq: 2, label: "Delta (Sleep)", description: "Deep healing" },
+40    { freq: 6, label: "Theta (Meditation)", description: "Subconscious access" },
+41    { freq: 10, label: "Alpha (Relax)", description: "Flow state" },
+42    { freq: 20, label: "Beta (Focus)", description: "Active thinking" },
+43  ];
+44
+45  const togglePlayback = () => {
+46    if (!audioCtxRef.current) {
+47      audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+48    }
+49
+50    if (isPlaying) {
+51      stopFrequencies();
+52    } else {
+53      if (audioCtxRef.current.state === "suspended") {
+54        audioCtxRef.current.resume();
+55      }
+56      startFrequencies();
+57    }
+58    setIsPlaying(!isPlaying);
+59  };
+60
+61  const startFrequencies = () => {
+62    const ctx = audioCtxRef.current!;
+63    
+64    // Solfeggio Setup
+65    solfeggioOscRef.current = ctx.createOscillator();
+66    solfeggioGainRef.current = ctx.createGain();
+67    solfeggioOscRef.current.frequency.setValueAtTime(solfeggioFreq, ctx.currentTime);
+68    solfeggioOscRef.current.type = "sine";
+69    solfeggioGainRef.current.gain.setValueAtTime(solfeggioVolume, ctx.currentTime);
+70    solfeggioOscRef.current.connect(solfeggioGainRef.current);
+71    solfeggioGainRef.current.connect(ctx.destination);
+72    solfeggioOscRef.current.start();
+73
+74    // Binaural Setup
+75    binauralLeftOscRef.current = ctx.createOscillator();
+76    binauralRightOscRef.current = ctx.createOscillator();
+77    binauralGainRef.current = ctx.createGain();
+78    pannerLeftRef.current = ctx.createStereoPanner();
+79    pannerRightRef.current = ctx.createStereoPanner();
+80
+81    binauralLeftOscRef.current.frequency.setValueAtTime(binauralBase, ctx.currentTime);
+82    binauralRightOscRef.current.frequency.setValueAtTime(binauralBase + binauralBeat, ctx.currentTime);
+83    
+84    pannerLeftRef.current.pan.setValueAtTime(-1, ctx.currentTime);
+85    pannerRightRef.current.pan.setValueAtTime(1, ctx.currentTime);
+86    
+87    binauralGainRef.current.gain.setValueAtTime(binauralVolume, ctx.currentTime);
+88
+89    binauralLeftOscRef.current.connect(pannerLeftRef.current);
+90    binauralRightOscRef.current.connect(pannerRightRef.current);
+91    pannerLeftRef.current.connect(binauralGainRef.current);
+92    pannerRightRef.current.connect(binauralGainRef.current);
+93    binauralGainRef.current.connect(ctx.destination);
+94
+95    binauralLeftOscRef.current.start();
+96    binauralRightOscRef.current.start();
+97
+98    // Pad Setup
+99    if (isPadActive) startPad();
+100  };
+101
+102  const startPad = () => {
+103    const ctx = audioCtxRef.current!;
+104    padGainRef.current = ctx.createGain();
+105    padFilterRef.current = ctx.createBiquadFilter();
+106    
+107    padFilterRef.current.type = "lowpass";
+108    padFilterRef.current.frequency.setValueAtTime(padWarmth, ctx.currentTime);
+109    padFilterRef.current.Q.setValueAtTime(1, ctx.currentTime);
+110    
+111    padGainRef.current.gain.setValueAtTime(0, ctx.currentTime);
+112    padGainRef.current.gain.linearRampToValueAtTime(padVolume, ctx.currentTime + 2);
+113
+114    const detunes = [-12, 0, 12, 7]; // Root, Octaves, and a Fifth
+115    padOscsRef.current = detunes.map(detune => {
+116      const osc = ctx.createOscillator();
+117      osc.type = "triangle";
+118      osc.frequency.setValueAtTime(solfeggioFreq / 2, ctx.currentTime); // Base on Solfeggio but an octave lower
+119      osc.detune.setValueAtTime(detune * 10, ctx.currentTime);
+120      osc.connect(padFilterRef.current!);
+121      osc.start();
+122      return osc;
+123    });
+124
+125    padFilterRef.current.connect(padGainRef.current);
+126    padGainRef.current.connect(ctx.destination);
+127  };
+128
+129  const stopPad = () => {
+130    padOscsRef.current.forEach(osc => osc.stop());
+131    padOscsRef.current = [];
+132  };
+133
+134  const stopFrequencies = () => {
+135    solfeggioOscRef.current?.stop();
+136    binauralLeftOscRef.current?.stop();
+137    binauralRightOscRef.current?.stop();
+138    stopPad();
+139  };
+140
+141  useEffect(() => {
+142    if (isPlaying && isPadActive && padOscsRef.current.length === 0) {
+143      startPad();
+144    } else if (!isPadActive) {
+145      stopPad();
+146    }
+147  }, [isPadActive, isPlaying]);
+148
+149  useEffect(() => {
+150    if (isPlaying && audioCtxRef.current) {
+151      const ctx = audioCtxRef.current;
+152      solfeggioOscRef.current?.frequency.exponentialRampToValueAtTime(solfeggioFreq, ctx.currentTime + 0.1);
+153      binauralLeftOscRef.current?.frequency.exponentialRampToValueAtTime(binauralBase, ctx.currentTime + 0.1);
+154      binauralRightOscRef.current?.frequency.exponentialRampToValueAtTime(binauralBase + binauralBeat, ctx.currentTime + 0.1);
+155      
+156      padOscsRef.current.forEach(osc => {
+157        osc.frequency.exponentialRampToValueAtTime(solfeggioFreq / 2, ctx.currentTime + 0.5);
+158      });
+159    }
+160  }, [solfeggioFreq, binauralBase, binauralBeat]);
+161
+162  useEffect(() => {
+163    if (isPlaying && audioCtxRef.current) {
+164      const ctx = audioCtxRef.current;
+165      solfeggioGainRef.current?.gain.linearRampToValueAtTime(solfeggioVolume, ctx.currentTime + 0.1);
+166      binauralGainRef.current?.gain.linearRampToValueAtTime(binauralVolume, ctx.currentTime + 0.1);
+167      padGainRef.current?.gain.linearRampToValueAtTime(padVolume, ctx.currentTime + 0.5);
+168      padFilterRef.current?.frequency.exponentialRampToValueAtTime(padWarmth, ctx.currentTime + 0.5);
+169    }
+170  }, [solfeggioVolume, binauralVolume, padVolume, padWarmth]);
+171
+172  const [script, setScript] = useState("");
+173  const [activeAffirmation, setActiveAffirmation] = useState("");
+174  const [isPulsing, setIsPulsing] = useState(false);
+175
+176  const [inhaleTime, setInhaleTime] = useState(5.5);
+177  const [exhaleTime, setExhaleTime] = useState(5.5);
+178  const [breathPhase, setBreathPhase] = useState<"inhale" | "exhale">("inhale");
+179  const [breathProgress, setBreathProgress] = useState(0);
+180
+181  useEffect(() => {
+182    let lastTime = Date.now();
+183    let currentProgress = 0;
+184    let phase: "inhale" | "exhale" = "inhale";
+185
+186    const interval = setInterval(() => {
+187      const now = Date.now();
+188      const delta = (now - lastTime) / 1000;
+189      lastTime = now;
+190
+191      const duration = phase === "inhale" ? inhaleTime : exhaleTime;
+192      currentProgress += delta / duration;
+193
+194      if (currentProgress >= 1) {
+195        currentProgress = 0;
+196        phase = phase === "inhale" ? "exhale" : "inhale";
+197        setBreathPhase(phase);
+198      }
+199      setBreathProgress(currentProgress);
+200    }, 16);
+201
+202    return () => clearInterval(interval);
+203  }, [inhaleTime, exhaleTime]);
+204
+205  return (
+206    <div className="flex flex-col gap-6 p-8 max-w-2xl mx-auto bg-zinc-950 text-zinc-100 rounded-3xl border border-zinc-800 shadow-2xl">
+207      <div className="flex justify-between items-center">
+208        <div>
+209          <h1 className="text-2xl font-bold tracking-tight bg-gradient-to-r from-indigo-400 to-emerald-400 bg-clip-text text-transparent">
+210            Subconscious Harmonizer
+211          </h1>
+212          <p className="text-zinc-500 text-xs mt-1">
+213            Note: For heart-brain coherence and optimum HRV, inhale and exhale should be equal.
+214          </p>
+215        </div>
+216        <button
+217          onClick={togglePlayback}
+218          className={`p-4 rounded-full transition-all duration-300 ${
+219            isPlaying ? "bg-emerald-500/20 text-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.2)]" : "bg-zinc-800 text-zinc-400"
+220          }`}
+221        >
+222          {isPlaying ? <Pause fill="currentColor" /> : <Play fill="currentColor" className="ml-1" />}
+223        </button>
+224      </div>
+225
+226      {/* Coherence Visualizer */}
+227      <div className="flex flex-col items-center justify-center py-8 bg-zinc-900/30 rounded-3xl border border-zinc-900">
+228        <div className="relative w-48 h-48 flex items-center justify-center">
+229          {/* Torus Rings */}
+230          {[...Array(6)].map((_, i) => (
+231            <div
+232              key={i}
+233              className="absolute rounded-full border border-emerald-500/30"
+234              style={{
+235                width: `${20 + i * 15}%`,
+236                height: `${20 + i * 15}%`,
+237                opacity: (1 - i / 6) * 0.5,
+238                transform: `scale(${
+239                  breathPhase === "inhale" 
+240                    ? 1 + breathProgress * 0.5 
+241                    : 1.5 - breathProgress * 0.5
+242                }) rotate(${i * 15}deg)`,
+243                borderColor: breathPhase === "inhale" ? "#10b981" : "#818cf8",
+244                transition: "border-color 1s ease"
+245              }}
+246            />
+247          ))}
+248          <div 
+249            className="w-8 h-8 rounded-full bg-emerald-400 blur-xl absolute opacity-50"
+250            style={{
+251              transform: `scale(${breathPhase === "inhale" ? 1 + breathProgress : 2 - breathProgress})`,
+252              backgroundColor: breathPhase === "inhale" ? "#10b981" : "#818cf8"
+253            }}
+254          />
+255          <div className="text-[10px] font-bold tracking-[0.2em] uppercase text-zinc-500 z-10">
+256            {breathPhase}
+257          </div>
+258        </div>
+259
+260        <div className="grid grid-cols-2 gap-8 w-full px-8 mt-6">
+261          <div className="space-y-1">
+262            <div className="flex justify-between text-[10px] uppercase tracking-wider text-zinc-500">
+263              <span>Inhale</span>
+264              <span>{inhaleTime}s</span>
+265            </div>
+266            <input
+267              type="range"
+268              min="2"
+269              max="12"
+270              step="0.1"
+271              value={inhaleTime}
+272              onChange={(e) => setInhaleTime(parseFloat(e.target.value))}
+273              className="w-full accent-emerald-500 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer"
+274            />
+275          </div>
+276          <div className="space-y-1">
+277            <div className="flex justify-between text-[10px] uppercase tracking-wider text-zinc-500">
+278              <span>Exhale</span>
+279              <span>{exhaleTime}s</span>
+280            </div>
+281            <input
+282              type="range"
+283              min="2"
+284              max="12"
+285              step="0.1"
+286              value={exhaleTime}
+287              onChange={(e) => setExhaleTime(parseFloat(e.target.value))}
+288              className="w-full accent-indigo-500 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer"
+289            />
+290          </div>
+291        </div>
+292      </div>
+293
+294      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+295        {/* Solfeggio Section */}
+296        <div className="space-y-4">
+297          <div className="flex items-center gap-2 mb-2">
+298            <Heart size={18} className="text-rose-400" />
+299            <h2 className="font-semibold text-zinc-300">Solfeggio Tones</h2>
+300          </div>
+301          <div className="grid grid-cols-1 gap-2">
+302            {solfeggioTones.map((tone) => (
+303              <button
+304                key={tone.freq}
+305                onClick={() => setSolfeggioFreq(tone.freq)}
+306                className={`flex items-center justify-between p-3 rounded-xl border transition-all ${
+307                  solfeggioFreq === tone.freq
+308                    ? "bg-rose-500/10 border-rose-500/50 text-rose-300"
+309                    : "bg-zinc-900 border-zinc-800 text-zinc-500 hover:border-zinc-700"
+310                }`}
+311              >
+312                <div className="flex items-center gap-3 text-sm">
+313                  {tone.icon}
+314                  <span>{tone.label}</span>
+315                </div>
+316                <span className="text-xs font-mono">{tone.freq}Hz</span>
+317              </button>
+318            ))}
+319          </div>
+320          <input
+321            type="range"
+322            min="0"
+323            max="1"
+324            step="0.01"
+325            value={solfeggioVolume}
+326            onChange={(e) => setSolfeggioVolume(parseFloat(e.target.value))}
+327            className="w-full accent-rose-500 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer"
+328          />
+329        </div>
+330
+331        {/* Binaural Section */}
+332        <div className="space-y-4">
+333          <div className="flex items-center gap-2 mb-2">
+334            <Brain size={18} className="text-indigo-400" />
+335            <h2 className="font-semibold text-zinc-300">Binaural Beats</h2>
+336          </div>
+337          <div className="grid grid-cols-1 gap-2">
+338            {brainWaves.map((wave) => (
+339              <button
+340                key={wave.freq}
+341                onClick={() => setBinauralBeat(wave.freq)}
+342                className={`flex flex-col p-3 rounded-xl border transition-all ${
+343                  binauralBeat === wave.freq
+344                    ? "bg-indigo-500/10 border-indigo-500/50 text-indigo-300"
+345                    : "bg-zinc-900 border-zinc-800 text-zinc-500 hover:border-zinc-700"
+346                }`}
+347              >
+348                <div className="flex justify-between items-center w-full">
+349                  <span className="text-sm font-medium">{wave.label}</span>
+350                  <span className="text-xs font-mono">{wave.freq}Hz</span>
+351                </div>
+352                <span className="text-[10px] opacity-70">{wave.description}</span>
+353              </button>
+354            ))}
+355          </div>
+356          <div className="space-y-1">
+357            <label className="text-[10px] uppercase tracking-wider text-zinc-600">Base Frequency: {binauralBase}Hz</label>
+358            <input
+359              type="range"
+360              min="40"
+361              max="400"
+362              value={binauralBase}
+363              onChange={(e) => setBinauralBase(parseInt(e.target.value))}
+364              className="w-full accent-indigo-500 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer"
+365            />
+366          </div>
+367          <input
+368            type="range"
+369            min="0"
+370            max="1"
+371            step="0.01"
+372            value={binauralVolume}
+373            onChange={(e) => setBinauralVolume(parseFloat(e.target.value))}
+374            className="w-full accent-indigo-500 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer"
+375          />
+376        </div>
+377
+378        {/* Ambient Pad Section */}
+379        <div className="space-y-4">
+380          <div className="flex items-center gap-2 mb-2">
+381            <Wind size={18} className="text-emerald-400" />
+382            <h2 className="font-semibold text-zinc-300">Ambient Pad</h2>
+383          </div>
+384          
+385          <button
+386            onClick={() => setIsPadActive(!isPadActive)}
+387            className={`w-full p-4 rounded-xl border transition-all flex flex-col items-center gap-2 ${
+388              isPadActive 
+389                ? "bg-emerald-500/10 border-emerald-500/50 text-emerald-300" 
+390                : "bg-zinc-900 border-zinc-800 text-zinc-500"
+391            }`}
+392          >
+393            <span className="text-sm font-medium">{isPadActive ? "Pad Active" : "Activate Pad"}</span>
+394            <div className={`w-2 h-2 rounded-full ${isPadActive ? "bg-emerald-400 animate-pulse" : "bg-zinc-700"}`} />
+395          </button>
+396
+397          <div className="space-y-4 pt-2">
+398            <div className="space-y-1">
+399              <label className="text-[10px] uppercase tracking-wider text-zinc-600">Warmth (Filter)</label>
+400              <input
+401                type="range"
+402                min="100"
+403                max="2000"
+404                value={padWarmth}
+405                onChange={(e) => setPadWarmth(parseInt(e.target.value))}
+406                className="w-full accent-emerald-500 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer"
+407              />
+408            </div>
+409            <div className="space-y-1">
+410              <label className="text-[10px] uppercase tracking-wider text-zinc-600">Pad Presence</label>
+411              <input
+412                type="range"
+413                min="0"
+414                max="1"
+415                step="0.01"
+416                value={padVolume}
+417                onChange={(e) => setPadVolume(parseFloat(e.target.value))}
+418                className="w-full accent-emerald-500 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer"
+419              />
+420            </div>
+421          </div>
+422
+423          <p className="text-[10px] text-zinc-600 leading-relaxed pt-2">
+424            This atmospheric pad follows the selected Solfeggio frequency to create a lush, harmonic soundscape.
+425          </p>
+426        </div>
+427      </div>
+428      
+429      <div className="pt-4 border-t border-zinc-800 space-y-4">
+430        <div className="flex items-center gap-2 mb-2">
+431          <Wind size={18} className="text-emerald-400" />
+432          <h2 className="font-semibold text-zinc-300">Script Weaver</h2>
+433        </div>
+434        
+435        {isPulsing && activeAffirmation ? (
+436          <div className="flex items-center justify-center h-32 bg-zinc-900/50 rounded-2xl border border-zinc-800 overflow-hidden relative">
+437            <div 
+438              className="text-xl md:text-2xl font-medium text-center px-6 transition-all duration-75"
+439              style={{
+440                opacity: 0.2 + (Math.sin(Date.now() * (binauralBeat / 1000) * Math.PI * 2) * 0.4 + 0.4),
+441                transform: `scale(${1 + (Math.sin(Date.now() * (binauralBeat / 1000) * Math.PI * 2) * 0.05)})`,
+442                animation: `pulse ${1/binauralBeat}s infinite ease-in-out`
+443              }}
+444            >
+445              {activeAffirmation}
+446            </div>
+447            <button 
+448              onClick={() => setIsPulsing(false)}
+449              className="absolute top-2 right-2 text-zinc-600 hover:text-zinc-400 p-1"
+450            >
+451              ✕
+452            </button>
+453          </div>
+454        ) : (
+455          <div className="space-y-3">
+456            <textarea
+457              value={script}
+458              onChange={(e) => setScript(e.target.value)}
+459              placeholder="Enter your script or affirmations here..."
+460              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl p-3 text-sm text-zinc-300 focus:outline-none focus:border-emerald-500/50 min-h-[100px] transition-all"
+461            />
+462            <button
+463              onClick={() => {
+464                setActiveAffirmation(script);
+465                setIsPulsing(true);
+466              }}
+467              disabled={!script}
+468              className="w-full py-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 rounded-xl text-sm font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+469            >
+470              Weave Into Frequency
+471            </button>
+472          </div>
+473        )}
+474      </div>
+475
+476      <style dangerouslySetInnerHTML={{ __html: `
+477        @keyframes pulse {
+478          0%, 100% { opacity: 0.3; transform: scale(0.98); }
+479          50% { opacity: 1; transform: scale(1.02); }
+480        }
+481      `}} />
+482      
+483      <div className="pt-4 border-t border-zinc-800">
+484        <p className="text-[10px] text-center text-zinc-600 italic">
+485          Use headphones for the full binaural effect.
+486        </p>
+487      </div>
+488    </div>
+489  );
+490}
+491
+
